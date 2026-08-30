@@ -1,0 +1,219 @@
+<template>
+  <div class="page">
+    <!-- 当前测试项名 -->
+    <text class="cur-name">{{curName}}</text>
+
+    <!-- 总进度条（唯一的动态元素） -->
+    <div class="progress-wrap">
+      <progress class="bar" type="horizontal" percent="{{percent}}"></progress>
+      <text class="percent">{{percent}}%</text>
+    </div>
+
+    <!-- 实时指标（大字，白） -->
+    <text class="live">{{live}}</text>
+
+    <!-- 已完成项列表 -->
+    <div class="steps">
+      <div class="step" for="{{steps}}">
+        <text class="step-mark {{$item.state === 'done' ? 'mark-done' : (item.state === 'running' ? 'mark-run' : 'mark-todo')}}">{{$item.state === 'done' ? '✓' : (item.state === 'running' ? '·' : '')}}</text>
+        <text class="step-name {{$item.state === 'done' ? 'name-done' : (item.state === 'running' ? 'name-run' : 'name-todo')}}">{{$item.name}}{{$item.state === 'running' ? ' (进行中)' : ''}}</text>
+      </div>
+    </div>
+
+    <!-- 取消 -->
+    <text class="cancel" @click="cancel">取消</text>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  padding-top: 8dp;
+}
+
+.cur-name {
+  font-size: 14dp;
+  font-weight: bold;
+  color: #33B4FF;
+}
+
+.progress-wrap {
+  flex-direction: row;
+  align-items: center;
+  width: 140dp;
+  margin-top: 6dp;
+}
+
+.bar {
+  flex: 1;
+  stroke-width: 6dp;
+  color: #33B4FF;
+  layer-color: #2C2C2E;
+}
+
+.percent {
+  font-size: 10dp;
+  color: #888888;
+  margin-left: 4dp;
+}
+
+.live {
+  font-size: 15dp;
+  font-weight: bold;
+  color: #ffffff;
+  margin-top: 6dp;
+  height: 18dp;
+}
+
+.steps {
+  flex-direction: column;
+  margin-top: 4dp;
+}
+
+.step {
+  flex-direction: row;
+  align-items: center;
+  height: 14dp;
+}
+
+.step-mark {
+  width: 10dp;
+  font-size: 9dp;
+}
+
+.mark-done {
+  color: #30D158;
+}
+
+.mark-run {
+  color: #33B4FF;
+}
+
+.mark-todo {
+  color: #666666;
+}
+
+.step-name {
+  font-size: 9dp;
+}
+
+.name-done {
+  color: #888888;
+}
+
+.name-run {
+  color: #ffffff;
+}
+
+.name-todo {
+  color: #666666;
+}
+
+.cancel {
+  font-size: 10dp;
+  color: #666666;
+  margin-top: 6dp;
+}
+</style>
+
+<script>
+import router from '@system.router'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import { runPart1, stashResults, PLAN, TOTAL_STEPS } from '../../common/bench/runner'
+
+export default {
+  private: {
+    curName: '准备中…',
+    percent: 0,
+    live: '',
+    steps: [],
+    running: false,
+    finished: false                              // 第一段完成标志，防止返回时重新跑
+  },
+  onShow() {
+    // 已完成第一段（跳 gfx 前设的标志）：不允许返回到此页重新跑，直接回首页
+    if (this.finished) {
+      router.replace({ uri: 'pages/index' })
+      return
+    }
+    if (this.running) return                      // 防止重复触发
+    this.running = true
+    this.keepScreenOn(true)                       // 测试全程屏幕常亮（run→gfx→result 持续）
+    this.initSteps()
+    this.start()
+  },
+  onHide() {
+    // 跳转 gfx 页时保持常亮（由 result 页统一关闭）
+    this.running = false
+  },
+  onDestroy() {
+    // 不在此关闭常亮（避免跳转 gfx/result 时黑屏），由 result 页回首页时统一关闭
+  },
+  // 屏幕常亮开关（try-catch 包裹，模拟器/不支持时静默忽略）
+  keepScreenOn(on) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: on })
+    } catch (e) {
+      // 静默忽略
+    }
+  },
+  initSteps() {
+    const arr = []
+    for (let i = 0; i < PLAN.length; i++) {
+      arr.push({ name: PLAN[i].name, state: 'todo' })
+    }
+    this.steps = arr
+  },
+  start() {
+    runPart1((stepIndex, stepName, live) => {
+      if (!this.running) return                   // 已取消则不再刷 UI
+      this.curName = stepName
+      this.live = live
+      // 更新列表状态：已完成打 ✓，当前项进行中
+      const arr = this.steps
+      for (let i = 0; i < arr.length; i++) {
+        if (i < stepIndex) {
+          arr[i].state = 'done'
+        } else if (i === stepIndex) {
+          arr[i].state = live ? 'done' : 'running'
+        } else {
+          arr[i].state = 'todo'
+        }
+      }
+      this.steps = arr
+      // 总进度 = 已完成子项数 / 10（8 项 run + 2 项 gfx）
+      const done = live ? stepIndex + 1 : stepIndex
+      this.percent = Math.round((done / TOTAL_STEPS) * 100)
+    }).then((results) => {
+      if (!this.running) return                   // 已取消：丢弃结果不跳转
+      // 第一段完成：设标志（返回此页时直接回首页），暂存结果，跳转 gfx 页
+      this.finished = true
+      this.buzz()
+      stashResults(results)
+      router.push({ uri: 'pages/gfx' })
+    }).catch((e) => {
+      this.curName = '出错：' + (e && e.message ? e.message : e)
+      this.running = false
+      this.finished = false
+    })
+  },
+  buzz() {
+    try {
+      vibrator.vibrate({ mode: 'short' })
+    } catch (e) {
+      // 模拟器不支持振动时静默忽略
+    }
+  },
+  cancel() {
+    this.running = false
+    this.keepScreenOn(false)                      // 取消测试：关闭常亮
+    this.buzz()
+    router.back()
+  }
+}
+</script>

@@ -1,0 +1,59 @@
+{
+  "package": "com.honghong.benchmark",
+  "name": "honghongBenchmark",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "minPlatformVersion": 1100,
+  "icon": "/common/logo.png",
+  "simulationVersion": "default",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.device"
+    },
+    {
+      "name": "system.file"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.vibrator"
+    },
+    {
+      "name": "system.brightness"
+    }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 168
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      },
+      "pages/run": {
+        "component": "run"
+      },
+      "pages/result": {
+        "component": "result"
+      },
+      "pages/device": {
+        "component": "device"
+      },
+      "pages/gfx": {
+        "component": "gfx"
+      },
+      "pages/about": {
+        "component": "about"
+      }
+    }
+  }
+}

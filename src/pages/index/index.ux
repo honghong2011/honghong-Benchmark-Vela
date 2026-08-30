@@ -1,0 +1,238 @@
+<template>
+  <div class="page">
+    <!-- 应用名 + 设备代号 -->
+    <text class="app-name">honghong</text>
+    <text class="app-name2">Benchmark</text>
+    <text class="device-code">{{product}}</text>
+
+    <!-- 上次成绩卡片（点击查看详情） -->
+    <div class="score-card" @click="goLastScore">
+      <text class="score-num {{lastTotal > 0 ? '' : 'score-zero'}}">{{lastTotalText}}</text>
+      <text class="score-label">{{lastTotal > 0 ? '上次成绩' : '未测试'}}</text>
+    </div>
+
+    <!-- 三子项占位 -->
+    <div class="sub-row">
+      <text class="sub-label">CPU</text>
+      <text class="sub-val">{{lastCpu}}</text>
+      <text class="sub-label">图形</text>
+      <text class="sub-val">{{lastGfx}}</text>
+    </div>
+    <div class="sub-row sub-row-2">
+      <text class="sub-label">存储</text>
+      <text class="sub-val">{{lastSto}}</text>
+    </div>
+
+    <!-- 主按钮：开始测试 -->
+    <div class="btn-main" @click="goRun">
+      <text class="btn-main-text">开始测试</text>
+    </div>
+
+    <!-- 副按钮：设备信息 -->
+    <div class="btn-sub" @click="goDevice">
+      <text class="btn-sub-text">设备信息</text>
+    </div>
+
+    <!-- 副按钮：关于 -->
+    <div class="btn-sub" @click="goAbout">
+      <text class="btn-sub-text">关于</text>
+    </div>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  padding-top: 10dp;
+}
+
+.app-name {
+  font-size: 16dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-top: 4dp;
+}
+
+.app-name2 {
+  font-size: 16dp;
+  font-weight: bold;
+  color: #33B4FF;
+}
+
+.device-code {
+  font-size: 9dp;
+  color: #888888;
+  margin-top: 2dp;
+}
+
+.score-card {
+  width: 104dp;
+  height: 52dp;
+  border-radius: 13dp;
+  background-color: #1C1C1E;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8dp;
+}
+
+.score-num {
+  font-size: 22dp;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.score-zero {
+  color: #666666;
+}
+
+.score-label {
+  font-size: 9dp;
+  color: #888888;
+  margin-top: 2dp;
+}
+
+.sub-row {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 5dp;
+}
+
+.sub-row-2 {
+  margin-top: 2dp;
+}
+
+.sub-label {
+  font-size: 10dp;
+  color: #888888;
+}
+
+.sub-val {
+  font-size: 10dp;
+  color: #ffffff;
+  margin-left: 4dp;
+  margin-right: 8dp;
+}
+
+.btn-main {
+  width: 118dp;
+  height: 34dp;
+  border-radius: 17dp;
+  background-color: #33B4FF;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10dp;
+}
+
+.btn-main-text {
+  font-size: 13dp;
+  font-weight: bold;
+  color: #000000;
+}
+
+.btn-sub {
+  width: 118dp;
+  height: 30dp;
+  border-radius: 15dp;
+  background-color: #2C2C2E;
+  justify-content: center;
+  align-items: center;
+  margin-top: 7dp;
+}
+
+.btn-sub-text {
+  font-size: 12dp;
+  color: #ffffff;
+}
+</style>
+
+<script>
+import router from '@system.router'
+import device from '@system.device'
+import vibrator from '@system.vibrator'
+import { loadLastScore } from '../../common/bench/history'
+
+export default {
+  private: {
+    product: '',
+    lastTotal: 0,
+    lastTotalText: '0',
+    lastCpu: 0,
+    lastGfx: 0,
+    lastSto: 0
+  },
+  onShow() {
+    this.loadProduct()
+    this.loadHistory()
+  },
+  loadProduct() {
+    device.getInfo({
+      success: (info) => {
+        this.product = info.product || ''
+      },
+      fail: () => {
+        this.product = ''
+      }
+    })
+  },
+  loadHistory() {
+    loadLastScore().then((s) => {
+      if (s && s.total > 0) {
+        this.lastTotal = s.total
+        this.lastTotalText = fmtNum(s.total)
+        this.lastCpu = s.cpu
+        this.lastGfx = s.gfx
+        this.lastSto = s.sto
+      } else {
+        this.lastTotal = 0
+        this.lastTotalText = '0'
+        this.lastCpu = 0
+        this.lastGfx = 0
+        this.lastSto = 0
+      }
+    })
+  },
+  buzz() {
+    try {
+      vibrator.vibrate({ mode: 'short' })
+    } catch (e) {
+      // 模拟器不支持振动时静默忽略
+    }
+  },
+  goRun() {
+    this.buzz()
+    // 清栈进入测试：避免反复测试时历史页面残留（配合 result 页回首页的 clearTask）
+    router.push({ uri: 'pages/run', params: { ___PARAM_LAUNCH_FLAG___: 'clearTask' } })
+  },
+  goDevice() {
+    this.buzz()
+    router.push({ uri: 'pages/device' })
+  },
+  goLastScore() {
+    // 有上次成绩才跳结果页；没有则提示未测试
+    if (!this.lastTotal || this.lastTotal <= 0) return
+    this.buzz()
+    // 清掉内存成绩，确保 result 页走 storage 分支展示「上次成绩」
+    if (globalThis.benchScore) {
+      delete globalThis.benchScore
+    }
+    router.push({ uri: 'pages/result' })
+  },
+  goAbout() {
+    this.buzz()
+    router.push({ uri: 'pages/about' })
+  }
+}
+
+// 千分位格式化（QuickJS 支持 toLocaleString，兜底手写）
+function fmtNum(n) {
+  if (typeof n.toLocaleString === 'function') {
+    return n.toLocaleString()
+  }
+  return String(n)
+}
+</script>

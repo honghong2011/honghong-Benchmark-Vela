@@ -1,0 +1,301 @@
+<template>
+  <div class="page" @swipe="onSwipe">
+    <!-- 单卡片：所有内容按大小分割 -->
+    <div class="card">
+      <!-- 综合分（最大） -->
+      <text class="total">{{totalText}}</text>
+      <text class="total-label">综合跑分</text>
+
+      <!-- CPU 组 -->
+      <text class="group-title">CPU {{cpuScoreText}}</text>
+      <div class="item" for="{{cpuItems}}">
+        <text class="item-name">{{$item.name}}</text>
+        <text class="item-val">{{$item.val}}</text>
+      </div>
+
+      <!-- 图形组 -->
+      <text class="group-title">图形 {{gfxScoreText}}</text>
+      <div class="item" for="{{gfxItems}}">
+        <text class="item-name">{{$item.name}}</text>
+        <text class="item-val">{{$item.val}}</text>
+      </div>
+
+      <!-- 存储组 -->
+      <text class="group-title">存储 {{stoScoreText}}</text>
+      <div class="item" for="{{stoItems}}">
+        <text class="item-name">{{$item.name}}</text>
+        <text class="item-val">{{$item.val}}</text>
+      </div>
+    </div>
+
+    <!-- 底部按钮 -->
+    <div class="btns">
+      <div class="btn-main" @click="rerun">
+        <text class="btn-main-text">再测一次</text>
+      </div>
+      <div class="btn-sub" @click="goDevice">
+        <text class="btn-sub-text">设备信息</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  padding-top: 6dp;
+}
+
+/* 单卡片：一个底卡片容纳全部内容 */
+.card {
+  width: 152dp;
+  border-radius: 12dp;
+  background-color: #1C1C1E;
+  flex-direction: column;
+  align-items: center;
+  padding: 6dp 8dp 8dp 8dp;
+}
+
+.total {
+  font-size: 28dp;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.total-label {
+  font-size: 8dp;
+  color: #888888;
+  margin-bottom: 4dp;
+}
+
+/* 大项标题：主题色、大字号（大小分割） */
+.group-title {
+  width: 136dp;
+  font-size: 11dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-top: 3dp;
+  margin-bottom: 1dp;
+  text-align: left;
+}
+
+/* 子项：小字号 */
+.item {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 136dp;
+  height: 12dp;
+}
+
+.item-name {
+  font-size: 9dp;
+  color: #AAAAAA;
+}
+
+.item-val {
+  font-size: 9dp;
+  color: #ffffff;
+}
+
+.btns {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6dp;
+}
+
+.btn-main {
+  width: 64dp;
+  height: 24dp;
+  border-radius: 12dp;
+  background-color: #33B4FF;
+  justify-content: center;
+  align-items: center;
+  margin-right: 6dp;
+}
+
+.btn-main-text {
+  font-size: 10dp;
+  font-weight: bold;
+  color: #000000;
+}
+
+.btn-sub {
+  width: 64dp;
+  height: 24dp;
+  border-radius: 12dp;
+  background-color: #2C2C2E;
+  justify-content: center;
+  align-items: center;
+}
+
+.btn-sub-text {
+  font-size: 10dp;
+  color: #ffffff;
+}
+</style>
+
+<script>
+import router from '@system.router'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import { K, piDisplay } from '../../common/bench/score'
+import { loadLastScore } from '../../common/bench/history'
+
+export default {
+  private: {
+    totalText: '0',
+    cpuScoreText: '0',
+    gfxScoreText: '0',
+    stoScoreText: '0',
+    cpuItems: [],
+    gfxItems: [],
+    stoItems: [],
+    animTimer: null
+  },
+  onShow() {
+    this.keepScreenOn(true)                   // 结果页保持常亮（测试流程未结束）
+    this.load()
+  },
+  onHide() {
+    this.stopAnim()
+  },
+  onDestroy() {
+    this.stopAnim()
+  },
+  // 屏幕常亮开关（try-catch 包裹，模拟器/不支持时静默忽略）
+  keepScreenOn(on) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: on })
+    } catch (e) {
+      // 静默忽略
+    }
+  },
+  load() {
+    // 优先读内存成绩（gfx 页跑完刚写入的，避免 storage 失败时显示旧成绩）
+    const mem = globalThis.benchScore
+    if (mem && mem.total > 0) {
+      this.cpuScoreText = fmtNum(mem.cpu || 0)
+      this.gfxScoreText = fmtNum(mem.gfx || 0)
+      this.stoScoreText = fmtNum(mem.sto || 0)
+      this.buildItems(mem)
+      this.startAnim(mem.total || 0)
+      return
+    }
+    // 无内存成绩则回退读 storage（如：真机重进 result 页）
+    loadLastScore().then((s) => {
+      if (!s) {
+        this.totalText = '0'
+        return
+      }
+      this.cpuScoreText = fmtNum(s.cpu || 0)
+      this.gfxScoreText = fmtNum(s.gfx || 0)
+      this.stoScoreText = fmtNum(s.sto || 0)
+      this.buildItems(s)
+      this.startAnim(s.total || 0)
+    })
+  },
+  buildItems(s) {
+    const d = s.detail || {}
+    const pi = d.pi ? piDisplay(d.pi) : { head: '--', ms: 0, degraded: true }
+    // 除零保护：指标为 0 或无效时显示 '--'
+    const safeDiv = (a, b) => (b > 0 ? fmtNum(Math.round(a / b)) : '--')
+    const safeMul = (a, b) => (a > 0 ? fmtNum(Math.round(a * b)) : '--')
+    // π 单档（500 位）无降级折算，直接用其耗时
+    const piMs = pi.ms
+
+    // CPU 原始指标（与图形/存储对齐：指标 + 单位）
+    // pi 已由 piDisplay 展平（head/digits/ms 直接从外层取，pi.degraded 表示是否有有效数据）
+    const floatOps = d.floatOps || 0
+    const intOps = d.intOps || 0
+    const bigOps = d.bigOps || 0
+    const piDigits = (pi && pi.digits) || 0
+    this.cpuItems = [
+      { name: '浮点运算 ' + (floatOps > 0 ? fmtNum(floatOps) + '次/秒' : '--'), val: safeDiv(floatOps, K.FLOAT_PER_1000) },
+      { name: '整数运算 ' + (intOps > 0 ? fmtNum(intOps) + '次/秒' : '--'), val: safeDiv(intOps, K.INT_PER_1000) },
+      { name: '大数运算 ' + (bigOps > 0 ? fmtNum(bigOps) + '次/秒' : '--'), val: safeDiv(bigOps, K.BIGINT_PER_1) },
+      { name: '圆周率 ' + (piDigits > 0 ? piDigits + '位 / ' + piMs + 'ms' : '--'), val: safeDiv(K.PI_K, piMs) }
+    ]
+    const fpsLight = (d.fps && d.fps[0]) || 0
+    const fpsHeavy = (d.fps && d.fps[1]) || 0
+    this.gfxItems = [
+      { name: '轻载 ' + fpsLight + 'fps', val: safeMul(fpsLight, K.GFX_LIGHT_W) },
+      { name: '重载 ' + fpsHeavy + 'fps', val: safeMul(fpsHeavy, K.GFX_HEAVY_W) }
+    ]
+    this.stoItems = [
+      { name: '顺序写 ' + (d.wKbps > 0 ? d.wKbps + 'KB/s' : '--'), val: safeMul(d.wKbps || 0, K.WRITE_W) },
+      { name: '顺序读 ' + (d.rKbps > 0 ? d.rKbps + 'KB/s' : '--'), val: safeMul(d.rKbps || 0, K.READ_W) },
+      { name: '随机IO ' + (d.ioOps > 0 ? d.ioOps + 'op/s' : '--'), val: safeMul(d.ioOps || 0, K.OPS_W) },
+      { name: 'KV ' + (d.kvMs > 0 ? d.kvMs + 'ms/次' : '--'), val: safeDiv(K.KV_K, d.kvMs || 0) }
+    ]
+  },
+  // 数字滚动动画：1.2s 从 0 递增到总分（缓动减速）
+  startAnim(total) {
+    this.stopAnim()
+    const t0 = Date.now()
+    const DUR = 1200
+    this.animTimer = setInterval(() => {
+      const p = (Date.now() - t0) / DUR
+      if (p >= 1) {
+        this.totalText = fmtNum(total)
+        this.stopAnim()
+        return
+      }
+      const eased = 1 - Math.pow(1 - p, 3)
+      this.totalText = fmtNum(Math.round(total * eased))
+    }, 30)
+  },
+  stopAnim() {
+    if (this.animTimer) {
+      clearInterval(this.animTimer)
+      this.animTimer = null
+    }
+  },
+  // 返回逻辑：直接回首页（不回 run 页，避免重新跑测试）
+  onSwipe(e) {
+    if (e.direction === 'right') {
+      this.goHome()
+    }
+  },
+  goHome() {
+    this.stopAnim()
+    this.keepScreenOn(false)                  // 测试流程结束：关闭常亮
+    // 清页面栈回首页：避免每轮测试残留 run+index 副本导致栈无限增长
+    router.replace({ uri: 'pages/index', params: { ___PARAM_LAUNCH_FLAG___: 'clearTask' } })
+  },
+  buzz() {
+    try {
+      vibrator.vibrate({ mode: 'short' })
+    } catch (e) {
+      // 模拟器不支持振动时静默忽略
+    }
+  },
+  rerun() {
+    this.buzz()
+    this.stopAnim()
+    // 再测一次：保持常亮（直接进 run 页，run onShow 会重新开启常亮）
+    router.replace({ uri: 'pages/run' })
+  },
+  goDevice() {
+    this.buzz()
+    router.push({ uri: 'pages/device' })
+  }
+}
+
+// 千分位格式化（手写兜底，不依赖 toLocaleString）
+function fmtNum(n) {
+  if (typeof n !== 'number' || isNaN(n)) return '--'
+  var s = String(Math.round(n))
+  var out = ''
+  while (s.length > 3) {
+    out = ',' + s.slice(-3) + out
+    s = s.slice(0, -3)
+  }
+  return s + out
+}
+</script>

@@ -1,0 +1,267 @@
+<template>
+  <div class="page" @swipe="onSwipe">
+    <div class="header">
+      <div class="back-btn" @click="goBack">
+        <text class="back-icon">‹</text>
+      </div>
+      <text class="title">设备信息</text>
+      <div class="header-spacer"></div>
+    </div>
+
+    <scroll class="body">
+      <!-- 设备 -->
+      <div class="card">
+        <text class="card-title">设备</text>
+        <div class="kv" for="{{devGroup}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+      </div>
+
+      <!-- 系统 -->
+      <div class="card">
+        <text class="card-title">系统</text>
+        <div class="kv" for="{{osGroup}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+      </div>
+
+      <!-- 屏幕 -->
+      <div class="card">
+        <text class="card-title">屏幕</text>
+        <div class="kv" for="{{screenGroup}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+      </div>
+
+      <!-- 存储 -->
+      <div class="card">
+        <text class="card-title">存储</text>
+        <div class="kv" for="{{stoGroup}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+      </div>
+
+      <!-- 电池（不支持则隐藏） -->
+      <div class="card" if="{{batteryOk}}">
+        <text class="card-title">电池</text>
+        <div class="kv" for="{{batteryGroup}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+      </div>
+    </scroll>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+}
+
+.header {
+  flex-direction: row;
+  align-items: center;
+  height: 40dp;
+  width: 100%;
+  padding-left: 10dp;
+  padding-right: 10dp;
+}
+
+.back-btn {
+  width: 26dp;
+  height: 26dp;
+  border-radius: 13dp;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+}
+
+.back-icon {
+  font-size: 16dp;
+  color: #ffffff;
+  margin-top: -2dp;
+}
+
+.title {
+  flex: 1;
+  text-align: center;
+  font-size: 13dp;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.header-spacer {
+  width: 26dp;
+}
+
+.body {
+  width: 152dp;
+  flex: 1;
+}
+
+.card {
+  width: 152dp;
+  border-radius: 13dp;
+  background-color: #1C1C1E;
+  flex-direction: column;
+  padding: 8dp;
+  margin-bottom: 8dp;
+}
+
+.card-title {
+  font-size: 11dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-bottom: 4dp;
+}
+
+.kv {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 136dp;
+  min-height: 14dp;
+  align-items: center;
+}
+
+.k {
+  font-size: 9dp;
+  color: #888888;
+}
+
+.v {
+  font-size: 9dp;
+  color: #ffffff;
+  text-align: right;
+}
+</style>
+
+<script>
+import router from '@system.router'
+import device from '@system.device'
+// 注意：暂不引入 @system.battery（避免在部分固件上安装时模块解析失败），
+// 电池信息待真机验证可用后再启用（device 页 fail 兜底保留）
+
+// 系统预留表（社区实测，调研文档 3.3）：product -> 预留 MB
+const RESERVED = {
+  // 手环 10 系列
+  'xiaomi-band10': 90, 'band10': 90,
+  // 手环 9 系列
+  'xiaomi-band9': 64, 'band9': 64,
+  // 手环 8 Pro
+  'xiaomi-band8pro': 84, 'band8pro': 84,
+  // Redmi Watch 5 / 6
+  'redmiwatch5': 120, 'redmiwatch6': 120
+}
+
+function bytesToMB(b) {
+  if (typeof b !== 'number' || isNaN(b)) return '--'
+  return (b / 1024 / 1024).toFixed(1) + ' MB'
+}
+
+// Promise 封装 device/battery 回调 API
+function p(fn) {
+  return new Promise((resolve) => fn({
+    success: (d) => resolve(d),
+    fail: () => resolve(null)
+  }))
+}
+
+export default {
+  private: {
+    devGroup: [],
+    osGroup: [],
+    screenGroup: [],
+    stoGroup: [],
+    batteryGroup: [],
+    batteryOk: false
+  },
+  onShow() {
+    this.load()
+  },
+  async load() {
+    // 异步获取设备信息（battery 暂不启用，见顶部注释）
+    const [info, total, avail] = await Promise.all([
+      p(o => device.getInfo(o)),
+      p(o => device.getTotalStorage(o)),
+      p(o => device.getAvailableStorage(o))
+    ])
+
+    const NA = '--'
+
+    // 设备组（deviceId / serial 需 DEVICE_INFO 权限，fail 则 '--'）
+    const [devId, serial] = await Promise.all([
+      p(o => device.getDeviceId(o)),
+      p(o => device.getSerial(o))
+    ])
+
+    this.devGroup = [
+      { k: '品牌', v: info ? (info.brand || NA) : NA },
+      { k: '生产商', v: info ? (info.manufacturer || NA) : NA },
+      { k: '型号', v: info ? (info.model || NA) : NA },
+      { k: '设备代号', v: info ? (info.product || NA) : NA },
+      { k: '设备标识', v: devId ? (devId.deviceId || NA) : NA },
+      { k: '序列号', v: serial ? (serial.serial || NA) : NA },
+      { k: '设备类型', v: info ? (info.deviceType || NA) : NA }
+    ]
+
+    this.osGroup = [
+      { k: '操作系统', v: info ? (info.osType || NA) : NA },
+      { k: '系统版本', v: info ? ((info.osVersionName || '') + ' (' + (info.osVersionCode || '') + ')') : NA },
+      { k: '平台版本', v: info ? ((info.platformVersionName || '') + ' (' + (info.platformVersionCode || '') + ')') : NA },
+      { k: 'API Level', v: info ? (info.APILevel != null ? String(info.APILevel) : NA) : NA },
+      { k: '语言/地区', v: info ? ((info.language || NA) + '/' + (info.region || NA)) : NA }
+    ]
+
+    this.screenGroup = [
+      { k: '分辨率', v: info ? (info.screenWidth + ' × ' + info.screenHeight + ' dp') : NA },
+      { k: '像素密度', v: info ? (info.screenDensity != null ? ('DPR ' + info.screenDensity) : NA) : NA },
+      { k: '屏幕形状', v: info ? (info.screenShape || NA) : NA }
+    ]
+
+    // 存储组：总容量 / 可用 / 系统预留 / 实际可用
+    const product = info ? (info.product || '') : ''
+    let reserved = null
+    const lower = product.toLowerCase()
+    for (const key in RESERVED) {
+      if (lower.indexOf(key) >= 0) { reserved = RESERVED[key]; break }
+    }
+    const totalMB = total ? total.totalStorage / 1024 / 1024 : null
+    const availMB = avail ? avail.availableStorage / 1024 / 1024 : null
+    let actualMB = null
+    if (totalMB != null && availMB != null) {
+      actualMB = availMB                                     // 系统口径的可用
+      if (reserved != null) {
+        // 实际可用 = 可用 − 预留（若预留未计入）；保守直接展示「可用 - 预留」
+        actualMB = availMB - reserved > 0 ? availMB - reserved : 0
+      }
+    }
+    this.stoGroup = [
+      { k: '总容量', v: total ? bytesToMB(total.totalStorage) : NA },
+      { k: '可用容量', v: avail ? bytesToMB(avail.availableStorage) : NA },
+      { k: '系统预留', v: reserved != null ? reserved + ' MB' : NA },
+      { k: '实际可用', v: actualMB != null ? (actualMB > 0 ? actualMB.toFixed(1) + ' MB' : '0 MB') : NA }
+    ]
+
+    // 电池组：battery 模块暂未启用（避免安装期模块解析失败），整组隐藏
+    // 真机确认 @system.battery 可用后，取消顶部 import 注释 + 恢复此处 getStatus 调用
+    this.batteryOk = false
+    this.batteryGroup = []
+  },
+  onSwipe(e) {
+    if (e.direction === 'right') {
+      router.back()
+    }
+  },
+  goBack() {
+    router.back()
+  }
+}
+</script>

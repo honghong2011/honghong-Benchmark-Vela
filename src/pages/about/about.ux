@@ -1,0 +1,197 @@
+<template>
+  <div class="page" @swipe="onSwipe">
+    <div class="header">
+      <div class="back-btn" @click="goBack">
+        <text class="back-icon">‹</text>
+      </div>
+      <text class="title">关于</text>
+      <div class="header-spacer"></div>
+    </div>
+
+    <scroll class="body" scroll-y="true">
+      <!-- Logo + 应用名 + 版本号（居中，参考主页风格） -->
+      <div class="hero">
+        <image class="logo" src="/common/logo.png"></image>
+        <text class="app-name">honghong</text>
+        <text class="app-name2">Benchmark</text>
+        <text class="version">v1.0.0</text>
+      </div>
+
+      <!-- 简介（含跑分项内容，合并到一张卡片；内容超屏可下滑） -->
+      <div class="card">
+        <text class="card-title">简介</text>
+        <text class="desc">手环版「安兔兔」——面向小米手环 10 Pro 及所有运行 Xiaomi Vela / HyperOS 设备的跨平台跑分软件。测的是 HapJS 应用性能，非芯片硬件性能，只供参考。</text>
+        <text class="card-sub">跑分项</text>
+        <div class="kv" for="{{benchItems}}">
+          <text class="k">{{$item.k}}</text>
+          <text class="v">{{$item.v}}</text>
+        </div>
+        <text class="card-sub">作者</text>
+        <div class="kv">
+          <text class="k">开发</text>
+          <text class="v">by honghong</text>
+        </div>
+      </div>
+    </scroll>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+}
+
+.header {
+  flex-direction: row;
+  align-items: center;
+  height: 40dp;
+  width: 100%;
+  padding-left: 10dp;
+  padding-right: 10dp;
+}
+
+.back-btn {
+  width: 26dp;
+  height: 26dp;
+  border-radius: 13dp;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+}
+
+.back-icon {
+  font-size: 16dp;
+  color: #ffffff;
+  margin-top: -2dp;
+}
+
+.title {
+  flex: 1;
+  text-align: center;
+  font-size: 13dp;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.header-spacer {
+  width: 26dp;
+}
+
+.body {
+  width: 152dp;
+  /* 关键：scroll 竖向滚动需定高（240dp 页面 - 40dp 头部） */
+  height: 200dp;
+  /* 关键：scroll 内子元素必须纵向排列，否则默认横排变左右分栏 */
+  flex-direction: column;
+  align-items: center;
+  /* 支持纵向滑动（内容超屏时） */
+  scroll-y: true;
+}
+
+.hero {
+  flex-direction: column;
+  align-items: center;
+  margin-top: 10dp;
+  margin-bottom: 8dp;
+}
+
+.logo {
+  width: 36dp;
+  height: 36dp;
+  border-radius: 8dp;
+}
+
+.app-name {
+  font-size: 13dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-top: 3dp;
+}
+
+.app-name2 {
+  font-size: 13dp;
+  font-weight: bold;
+  color: #33B4FF;
+}
+
+.version {
+  font-size: 8dp;
+  color: #888888;
+  margin-top: 1dp;
+}
+
+.card {
+  width: 152dp;
+  border-radius: 13dp;
+  background-color: #1C1C1E;
+  flex-direction: column;
+  padding: 8dp;
+  margin-bottom: 8dp;
+}
+
+.card-title {
+  font-size: 11dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-bottom: 4dp;
+}
+
+.card-sub {
+  font-size: 10dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-top: 6dp;
+  margin-bottom: 2dp;
+}
+
+.desc {
+  font-size: 9dp;
+  color: #AAAAAA;
+  line-height: 14dp;
+}
+
+.kv {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 136dp;
+  min-height: 14dp;
+  align-items: center;
+}
+
+.k {
+  font-size: 9dp;
+  color: #888888;
+}
+
+.v {
+  font-size: 9dp;
+  color: #ffffff;
+  text-align: right;
+}
+</style>
+
+<script>
+import router from '@system.router'
+
+export default {
+  private: {
+    benchItems: [
+      { k: 'CPU', v: '浮点 / 整数 / 大数 / 圆周率' },
+      { k: '图形', v: '粒子星环 轻载+重载' },
+      { k: '存储', v: '顺序写读 / 随机IO / KV' }
+    ]
+  },
+  onSwipe(e) {
+    if (e.direction === 'right') {
+      router.back()
+    }
+  },
+  goBack() {
+    router.back()
+  }
+}
+</script>

@@ -1,0 +1,247 @@
+<template>
+  <div class="page">
+    <!-- 当前档位（纯文字） -->
+    <text class="stage">{{stageText}}</text>
+
+    <!-- 星环粒子（测试本体，left/top 绑定 + 每帧整体重新赋值强制响应式） -->
+    <div class="orbit">
+      <div class="orb" for="{{orbs}}"
+           style="width:{{$item.s}}dp;height:{{$item.s}}dp;background-color:{{$item.c}};left:{{$item.left}}dp;top:{{$item.top}}dp"></div>
+    </div>
+
+    <!-- 实时 FPS -->
+    <text class="fps">{{fpsText}}</text>
+  </div>
+</template>
+
+<style>
+.page {
+  width: 168dp;
+  height: 240dp;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  padding-top: 12dp;
+}
+
+.stage {
+  font-size: 12dp;
+  color: #888888;
+}
+
+.orbit {
+  width: 130dp;
+  height: 130dp;
+  margin-top: 16dp;
+  position: relative;
+}
+
+.orb {
+  position: absolute;
+  border-radius: 4dp;
+}
+
+.fps {
+  font-size: 14dp;
+  font-weight: bold;
+  color: #33B4FF;
+  margin-top: 16dp;
+}
+</style>
+
+<script>
+import router from '@system.router'
+import brightness from '@system.brightness'
+import { now, sleep } from '../../common/bench/timer'
+import { computeScores } from '../../common/bench/score'
+import { takeResults, clearResults } from '../../common/bench/runner'
+import { saveLastScore } from '../../common/bench/history'
+import { finalCleanup } from '../../common/bench/storage'
+
+// 生成 N 个粒子基础数据（半径 r、角速度 w、初相位 p、大小 s、颜色 c 各不相同）
+// 坐标 left/top 不在这里算，由帧循环每帧计算后整体赋值
+function makeOrbs(n) {
+  const orbs = []
+  for (let i = 0; i < n; i++) {
+    orbs.push({
+      r: 12 + (i * 38 / n),       // 缩小半径范围，确保粒子在 130dp 容器内（12~50）
+      w: 0.5 + (i % 5) * 0.25,
+      p: (i * 2 * Math.PI) / n,
+      s: 2 + (i % 3),
+      c: i % 2 ? '#33B4FF' : '#5AC8FA'
+    })
+  }
+  return orbs
+}
+
+const LIGHT_MS = 5000        // 轻载时长
+const HEAVY_MS = 5000        // 重载时长
+const GAP_MS = 1000          // 两档之间停 1 秒清屏
+const WARMUP_MS = 1000       // 预热：去掉第 1 秒
+const CENTER = 65            // orbit 容器中心（130/2）
+
+export default {
+  private: {
+    orbs: [],
+    stageText: '准备中…',
+    fpsText: ''
+  },
+  onShow() {
+    if (this.started) return                 // 防重复触发
+    this.started = true
+    this.frameTimer = null
+    this.aborted = false
+    this.keepScreenOn(true)                  // 测试全程保持常亮（run→gfx→result 持续）
+    this.runAll()
+  },
+  onHide() {
+    // 跳转 result 页时保持常亮（由 result 页统一关闭）
+    this.clearTimers()
+  },
+  onDestroy() {
+    // 不在此关闭常亮（避免跳转 result 时黑屏），由 result 页回首页时统一关闭
+    this.clearTimers()
+  },
+  // 屏幕常亮开关（try-catch 包裹，模拟器/不支持时静默忽略）
+  keepScreenOn(on) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: on })
+    } catch (e) {
+      // 静默忽略
+    }
+  },
+  clearTimers() {
+    this.aborted = true                        // 中断标志：后续流程不再继续
+    if (this.frameTimer) { clearTimeout(this.frameTimer); this.frameTimer = null }
+  },
+  // 跑一档：n 个粒子 durationMs 毫秒，返回平均 FPS
+  // 关键设计：
+  //   1. 递归 setTimeout（不阻塞事件循环）
+  //   2. 帧循环自检时间，到 durationMs 自动结算
+  //   3. 坐标降频更新（每 120ms 一次），避免每帧 Object.assign 开销过大导致卡死
+  //   4. FPS = 总帧数 / 总时长（去掉前 1 秒预热）
+  //   5. 每帧整体重新赋值 this.orbs（新数组新对象），强制框架 diff 重新渲染
+  runStage(n, durationMs) {
+    return new Promise((resolve) => {
+      this.aborted = false
+      const base = makeOrbs(n)
+      // 初始帧：所有粒子在中心
+      this.orbs = base.map(o => Object.assign({}, o, { left: CENTER, top: CENTER }))
+      let frames = 0
+      const t0 = now()
+      let lastCoordUpdate = 0
+      let lastFpsTime = 0
+      let framesSinceFps = 0
+
+      const tick = () => {
+        if (this.aborted) return              // 页面已隐藏/销毁
+        const elapsed = now() - t0
+
+        // 到时结算：FPS = 预热后帧数 / 预热后时长
+        if (elapsed >= durationMs) {
+          const validMs = durationMs - WARMUP_MS
+          const validFrames = Math.max(0, frames - Math.floor(frames * WARMUP_MS / durationMs))
+          const fps = validMs > 0 ? Math.round(validFrames / (validMs / 1000)) : 0
+          this.fpsText = fps + ' fps'
+          resolve({ fps: fps })
+          return
+        }
+
+        frames++
+        framesSinceFps++
+
+        // 坐标降频更新：每 120ms 更新一次（不是每帧），减少 Object.assign 开销
+        if (elapsed - lastCoordUpdate >= 120) {
+          const t = elapsed / 1000
+          this.orbs = base.map(o => {
+            const a = o.p + o.w * t
+            return Object.assign({}, o, {
+              left: Math.round(CENTER + Math.cos(a) * o.r),
+              top: Math.round(CENTER + Math.sin(a) * o.r)
+            })
+          })
+          lastCoordUpdate = elapsed
+        }
+
+        // 每 500ms 更新一次 FPS 显示
+        if (elapsed - lastFpsTime >= 500) {
+          const interval = elapsed - lastFpsTime
+          if (interval > 0) {
+            this.fpsText = Math.round(framesSinceFps * 1000 / interval) + ' fps'
+          }
+          lastFpsTime = elapsed
+          framesSinceFps = 0
+        }
+
+        // 递归 setTimeout（让出事件循环，不阻塞）
+        this.frameTimer = setTimeout(tick, 16)
+      }
+      this.frameTimer = setTimeout(tick, 16)
+    })
+  },
+  async runAll() {
+    // 轻载 16 粒子 5s
+    this.stageText = '图形测试 · 轻载'
+    this.fpsText = '0 fps'
+    await sleep(300)                           // 稳定一下再开跑
+    if (this.aborted) return
+    const light = await this.runStage(16, LIGHT_MS)
+
+    // 停 1s 清屏
+    this.orbs = []
+    this.stageText = '切换重载…'
+    this.fpsText = ''
+    await sleep(GAP_MS)
+    if (this.aborted) return
+
+    // 重载 32 粒子 5s
+    this.stageText = '图形测试 · 重载'
+    this.fpsText = '0 fps'
+    const heavy = await this.runStage(32, HEAVY_MS)
+    if (this.aborted) return
+
+    // 合并两段结果计分
+    const part1 = takeResults()
+    clearResults()
+    if (!part1) {
+      // 异常：没有第一段结果，直接回首页（关闭常亮）
+      this.keepScreenOn(false)
+      router.replace({ uri: 'pages/index' })
+      return
+    }
+    const all = Object.assign({}, part1, { gfxLight: light, gfxHeavy: heavy })
+    const scores = computeScores(all)
+
+    // 原始指标安全取值：失败项 -> 0（result 页据此显示 0 分/--）
+    const safe = (o, key) => (o && !o.failed && typeof o[key] === 'number' && isFinite(o[key])) ? o[key] : 0
+
+    // 存最近一次成绩（含原始指标 detail）
+    const score = {
+      total: scores.total,
+      cpu: scores.cpu,
+      gfx: scores.gfx,
+      sto: scores.sto,
+      ts: Date.now(),
+      detail: {
+        floatOps: safe(all.float, 'opsPerSec'),
+        intOps: safe(all.int, 'opsPerSec'),
+        bigOps: safe(all.bigint, 'opsPerSec'),
+        pi: all.pi && !all.pi.failed ? all.pi : { tiers: [], failed: true },
+        fps: [light.fps, heavy.fps],
+        wKbps: safe(all.write, 'kbps'),
+        rKbps: safe(all.read, 'kbps'),
+        ioOps: safe(all.smallio, 'opsPerSec'),
+        kvMs: safe(all.kv, 'msPerOp')
+      }
+    }
+    await saveLastScore(score)
+    // 结果页优先读内存成绩（storage 写入失败也不显示旧成绩）
+    globalThis.benchScore = score
+    // 清理测速残留文件
+    finalCleanup()
+
+    // 跳转结果页
+    router.replace({ uri: 'pages/result' })
+  }
+}
+</script>
